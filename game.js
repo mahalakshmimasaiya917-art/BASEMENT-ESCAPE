@@ -12,29 +12,75 @@ const BASEMENT_BOUNDS = {
   bottom: LOGICAL_HEIGHT - WALL_THICKNESS,
 };
 
+const LIGHT_SOURCE = {
+  x: LOGICAL_WIDTH * 0.5,
+  y: LOGICAL_HEIGHT * 0.46,
+};
+
 const ROOM_LAYOUT = {
-  exitDoor: { x: LOGICAL_WIDTH / 2 - 44, y: 12, width: 88, height: 36 },
+  exitDoor: { x: LOGICAL_WIDTH / 2 - 48, y: 10, width: 96, height: 38 },
+  breakerBox: { x: 180, y: 14, width: 38, height: 28 },
+  rug: { x: 370, y: 205, width: 220, height: 130 },
   crates: [
-    { x: 76, y: 80, width: 56, height: 56 },
-    { x: 140, y: 84, width: 44, height: 44 },
-    { x: 816, y: 404, width: 64, height: 64 },
+    { x: 72, y: 74, width: 58, height: 58, angle: -0.04 },
+    { x: 138, y: 80, width: 44, height: 44, angle: 0.06 },
+    { x: 82, y: 140, width: 42, height: 42, angle: 0.02 },
+    { x: 818, y: 406, width: 64, height: 64, angle: -0.03 },
+    { x: 760, y: 422, width: 48, height: 48, angle: 0.08 },
   ],
-  workbench: { x: 740, y: 76, width: 140, height: 52 },
-  rug: { x: 380, y: 210, width: 200, height: 120 },
+  barrels: [
+    { x: 94, y: 416, radius: 22, rust: 0.7 },
+    { x: 146, y: 438, radius: 20, rust: 0.4 },
+    { x: 842, y: 162, radius: 21, rust: 0.8 },
+  ],
+  workbench: { x: 728, y: 72, width: 156, height: 54 },
+  shelf: { x: 64, y: 240, width: 42, height: 130 },
+  table: { x: 676, y: 300, width: 92, height: 58 },
+  chair: { x: 636, y: 316, width: 28, height: 28 },
   pipes: [
-    { x: 48, y: 200, width: 14, height: 180 },
-    { x: 898, y: 160, width: 14, height: 200 },
+    { x: 48, y: 188, width: 14, height: 196, vertical: true },
+    { x: 898, y: 150, width: 14, height: 220, vertical: true },
+    { x: 240, y: 48, width: 210, height: 12, vertical: false },
+    { x: 530, y: 480, width: 220, height: 12, vertical: false },
   ],
 };
 
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
 
+// Offscreen static layer for concrete floor, cracks, stains, and damaged walls
+const staticCanvas = document.createElement("canvas");
+staticCanvas.width = LOGICAL_WIDTH;
+staticCanvas.height = LOGICAL_HEIGHT;
+const sctx = staticCanvas.getContext("2d");
+
 const gameState = {
   lastTime: 0,
   elapsed: 0,
   scale: 1,
+  dustMotes: [],
 };
+
+// Deterministic PRNG for procedural cracks, grime, and speckles
+function createRng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function initDustMotes() {
+  const rng = createRng(90210);
+  gameState.dustMotes = Array.from({ length: 34 }, () => ({
+    x: BASEMENT_BOUNDS.x + rng() * BASEMENT_BOUNDS.width,
+    y: BASEMENT_BOUNDS.y + rng() * BASEMENT_BOUNDS.height,
+    r: 0.8 + rng() * 1.6,
+    vx: (rng() - 0.5) * 6,
+    vy: -2 - rng() * 5,
+    alpha: 0.12 + rng() * 0.25,
+  }));
+}
 
 function resizeCanvas() {
   const dpr = window.devicePixelRatio || 1;
@@ -56,123 +102,434 @@ function resizeCanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-function update(dt) {
-  gameState.elapsed += dt;
+function drawCrack(targetCtx, x1, y1, length, angle, segments, rng, color) {
+  targetCtx.strokeStyle = color;
+  targetCtx.lineWidth = 1.2;
+  targetCtx.beginPath();
+  targetCtx.moveTo(x1, y1);
+
+  let cx = x1;
+  let cy = y1;
+  let curAngle = angle;
+
+  for (let i = 0; i < segments; i++) {
+    curAngle += (rng() - 0.5) * 0.9;
+    const step = (length / segments) * (0.7 + rng() * 0.6);
+    cx += Math.cos(curAngle) * step;
+    cy += Math.sin(curAngle) * step;
+    targetCtx.lineTo(cx, cy);
+
+    // Occasional hairline branch
+    if (rng() < 0.35 && i > 0) {
+      const bx = cx + Math.cos(curAngle + (rng() - 0.5) * 1.4) * (step * 0.8);
+      const by = cy + Math.sin(curAngle + (rng() - 0.5) * 1.4) * (step * 0.8);
+      targetCtx.moveTo(cx, cy);
+      targetCtx.lineTo(bx, by);
+      targetCtx.moveTo(cx, cy);
+    }
+  }
+  targetCtx.stroke();
 }
 
-function renderFloor() {
-  ctx.fillStyle = "#1c202b";
-  ctx.fillRect(
+function buildStaticEnvironment() {
+  const rng = createRng(1337);
+
+  // 1. Concrete Floor Base
+  sctx.fillStyle = "#171a21";
+  sctx.fillRect(
     BASEMENT_BOUNDS.x,
     BASEMENT_BOUNDS.y,
     BASEMENT_BOUNDS.width,
     BASEMENT_BOUNDS.height
   );
 
-  // Subtle concrete tile grid
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
-  ctx.lineWidth = 1;
+  // Concrete slab grid with slight per-tile tone variation
+  for (let x = BASEMENT_BOUNDS.x; x < BASEMENT_BOUNDS.right; x += TILE_SIZE) {
+    for (let y = BASEMENT_BOUNDS.y; y < BASEMENT_BOUNDS.bottom; y += TILE_SIZE) {
+      const shade = Math.floor((rng() - 0.5) * 10);
+      sctx.fillStyle = `rgb(${23 + shade}, ${26 + shade}, ${33 + shade})`;
+      sctx.fillRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+    }
+  }
+
+  // Expansion joints
+  sctx.strokeStyle = "rgba(0, 0, 0, 0.38)";
+  sctx.lineWidth = 1.5;
   for (let x = BASEMENT_BOUNDS.x; x <= BASEMENT_BOUNDS.right; x += TILE_SIZE) {
-    ctx.beginPath();
-    ctx.moveTo(x, BASEMENT_BOUNDS.y);
-    ctx.lineTo(x, BASEMENT_BOUNDS.bottom);
-    ctx.stroke();
+    sctx.beginPath();
+    sctx.moveTo(x, BASEMENT_BOUNDS.y);
+    sctx.lineTo(x, BASEMENT_BOUNDS.bottom);
+    sctx.stroke();
   }
   for (let y = BASEMENT_BOUNDS.y; y <= BASEMENT_BOUNDS.bottom; y += TILE_SIZE) {
-    ctx.beginPath();
-    ctx.moveTo(BASEMENT_BOUNDS.x, y);
-    ctx.lineTo(BASEMENT_BOUNDS.right, y);
-    ctx.stroke();
+    sctx.beginPath();
+    sctx.moveTo(BASEMENT_BOUNDS.x, y);
+    sctx.lineTo(BASEMENT_BOUNDS.right, y);
+    sctx.stroke();
   }
 
-  // Worn basement rug
+  // Concrete speckles & aggregate grit
+  for (let i = 0; i < 1400; i++) {
+    const px = BASEMENT_BOUNDS.x + rng() * BASEMENT_BOUNDS.width;
+    const py = BASEMENT_BOUNDS.y + rng() * BASEMENT_BOUNDS.height;
+    const light = rng() > 0.5;
+    sctx.fillStyle = light ? "rgba(255,255,255,0.035)" : "rgba(0,0,0,0.18)";
+    sctx.fillRect(px, py, rng() * 2 + 1, rng() * 2 + 1);
+  }
+
+  // Damp water/oil stains on concrete
+  const stains = [
+    { x: 250, y: 180, rx: 48, ry: 32, color: "rgba(8, 12, 16, 0.42)" },
+    { x: 640, y: 170, rx: 60, ry: 38, color: "rgba(10, 14, 18, 0.36)" },
+    { x: 310, y: 400, rx: 70, ry: 35, color: "rgba(18, 10, 10, 0.32)" },
+    { x: 780, y: 310, rx: 44, ry: 52, color: "rgba(8, 10, 14, 0.38)" },
+  ];
+  for (const st of stains) {
+    const grad = sctx.createRadialGradient(st.x, st.y, 4, st.x, st.y, st.rx);
+    grad.addColorStop(0, st.color);
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    sctx.fillStyle = grad;
+    sctx.beginPath();
+    sctx.ellipse(st.x, st.y, st.rx, st.ry, rng() * Math.PI, 0, Math.PI * 2);
+    sctx.fill();
+  }
+
+  // Floor cracks
+  for (let i = 0; i < 16; i++) {
+    const cx = BASEMENT_BOUNDS.x + 20 + rng() * (BASEMENT_BOUNDS.width - 40);
+    const cy = BASEMENT_BOUNDS.y + 20 + rng() * (BASEMENT_BOUNDS.height - 40);
+    drawCrack(sctx, cx, cy, 35 + rng() * 55, rng() * Math.PI * 2, 7, rng, "rgba(5, 7, 10, 0.65)");
+  }
+
+  // Worn, tattered basement rug
   const { rug } = ROOM_LAYOUT;
-  ctx.fillStyle = "#2b2229";
-  ctx.fillRect(rug.x, rug.y, rug.width, rug.height);
-  ctx.strokeStyle = "#463541";
-  ctx.lineWidth = 3;
-  ctx.strokeRect(rug.x + 6, rug.y + 6, rug.width - 12, rug.height - 12);
-}
+  sctx.fillStyle = "#24191e";
+  sctx.fillRect(rug.x, rug.y, rug.width, rug.height);
+  sctx.strokeStyle = "#3a2730";
+  sctx.lineWidth = 3;
+  sctx.strokeRect(rug.x + 7, rug.y + 7, rug.width - 14, rug.height - 14);
+  // Frayed rug edges
+  sctx.strokeStyle = "#2e2027";
+  sctx.lineWidth = 1;
+  for (let rx = rug.x + 4; rx < rug.x + rug.width - 4; rx += 6) {
+    sctx.beginPath();
+    sctx.moveTo(rx, rug.y);
+    sctx.lineTo(rx + (rng() - 0.5) * 3, rug.y - 4);
+    sctx.moveTo(rx, rug.y + rug.height);
+    sctx.lineTo(rx + (rng() - 0.5) * 3, rug.y + rug.height + 4);
+    sctx.stroke();
+  }
 
-function renderWalls() {
-  // Outer wall base
-  ctx.fillStyle = "#10131a";
-  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+  // 2. Damaged Perimeter Walls
+  sctx.fillStyle = "#0d1015";
+  // Top, Bottom, Left, Right wall bands
+  sctx.fillRect(0, 0, LOGICAL_WIDTH, WALL_THICKNESS);
+  sctx.fillRect(0, BASEMENT_BOUNDS.bottom, LOGICAL_WIDTH, WALL_THICKNESS);
+  sctx.fillRect(0, 0, WALL_THICKNESS, LOGICAL_HEIGHT);
+  sctx.fillRect(BASEMENT_BOUNDS.right, 0, WALL_THICKNESS, LOGICAL_HEIGHT);
 
-  // Re-clear interior floor area before drawing wall trim
-  renderFloor();
+  // Exposed brick / crumbling concrete patches on walls
+  const damagePatches = [
+    { x: 96, y: 12, w: 54, h: 26 },
+    { x: 610, y: 14, w: 72, h: 24 },
+    { x: 10, y: 140, w: 28, h: 64 },
+    { x: 922, y: 260, w: 28, h: 78 },
+    { x: 260, y: 502, w: 84, h: 26 },
+    { x: 700, y: 504, w: 62, h: 24 },
+  ];
+  for (const p of damagePatches) {
+    sctx.fillStyle = "#191518";
+    sctx.fillRect(p.x, p.y, p.w, p.h);
+    // Exposed dark bricks inside damaged plaster
+    sctx.fillStyle = "#2b1d1b";
+    for (let by = p.y + 3; by < p.y + p.h - 4; by += 8) {
+      for (let bx = p.x + 3; bx < p.x + p.w - 8; bx += 14) {
+        if (rng() > 0.25) {
+          sctx.fillRect(bx + ((by % 16 === 0) ? 4 : 0), by, 10, 5);
+        }
+      }
+    }
+    sctx.strokeStyle = "#08090c";
+    sctx.lineWidth = 1.5;
+    sctx.strokeRect(p.x, p.y, p.w, p.h);
+  }
 
-  // Wall inner border / trim
-  ctx.strokeStyle = "#2e3546";
-  ctx.lineWidth = 4;
-  ctx.strokeRect(
-    BASEMENT_BOUNDS.x - 2,
-    BASEMENT_BOUNDS.y - 2,
-    BASEMENT_BOUNDS.width + 4,
-    BASEMENT_BOUNDS.height + 4
+  // Wall cracks
+  drawCrack(sctx, 310, 48, 38, -Math.PI * 0.45, 5, rng, "rgba(0,0,0,0.8)");
+  drawCrack(sctx, 48, 390, 34, Math.PI * 0.9, 5, rng, "rgba(0,0,0,0.8)");
+  drawCrack(sctx, 912, 120, 36, 0.2, 5, rng, "rgba(0,0,0,0.8)");
+
+  // Inner wall trim
+  sctx.strokeStyle = "#252b38";
+  sctx.lineWidth = 3;
+  sctx.strokeRect(
+    BASEMENT_BOUNDS.x - 1.5,
+    BASEMENT_BOUNDS.y - 1.5,
+    BASEMENT_BOUNDS.width + 3,
+    BASEMENT_BOUNDS.height + 3
   );
 
-  // Locked exit door on north wall
-  const { exitDoor } = ROOM_LAYOUT;
-  ctx.fillStyle = "#3b2a22";
-  ctx.fillRect(exitDoor.x, exitDoor.y, exitDoor.width, exitDoor.height);
-  ctx.strokeStyle = "#6b4c3b";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(exitDoor.x, exitDoor.y, exitDoor.width, exitDoor.height);
+  // Ambient occlusion shadow along inner wall perimeter
+  const aoSize = 18;
+  const topAO = sctx.createLinearGradient(0, BASEMENT_BOUNDS.y, 0, BASEMENT_BOUNDS.y + aoSize);
+  topAO.addColorStop(0, "rgba(0,0,0,0.55)");
+  topAO.addColorStop(1, "rgba(0,0,0,0)");
+  sctx.fillStyle = topAO;
+  sctx.fillRect(BASEMENT_BOUNDS.x, BASEMENT_BOUNDS.y, BASEMENT_BOUNDS.width, aoSize);
 
-  // Door handle / lock indicator
-  ctx.fillStyle = "#d97706";
-  ctx.beginPath();
-  ctx.arc(exitDoor.x + exitDoor.width - 14, exitDoor.y + exitDoor.height / 2, 4, 0, Math.PI * 2);
-  ctx.fill();
+  const botAO = sctx.createLinearGradient(0, BASEMENT_BOUNDS.bottom, 0, BASEMENT_BOUNDS.bottom - aoSize);
+  botAO.addColorStop(0, "rgba(0,0,0,0.55)");
+  botAO.addColorStop(1, "rgba(0,0,0,0)");
+  sctx.fillStyle = botAO;
+  sctx.fillRect(BASEMENT_BOUNDS.x, BASEMENT_BOUNDS.bottom - aoSize, BASEMENT_BOUNDS.width, aoSize);
+
+  const leftAO = sctx.createLinearGradient(BASEMENT_BOUNDS.x, 0, BASEMENT_BOUNDS.x + aoSize, 0);
+  leftAO.addColorStop(0, "rgba(0,0,0,0.55)");
+  leftAO.addColorStop(1, "rgba(0,0,0,0)");
+  sctx.fillStyle = leftAO;
+  sctx.fillRect(BASEMENT_BOUNDS.x, BASEMENT_BOUNDS.y, aoSize, BASEMENT_BOUNDS.height);
+
+  const rightAO = sctx.createLinearGradient(BASEMENT_BOUNDS.right, 0, BASEMENT_BOUNDS.right - aoSize, 0);
+  rightAO.addColorStop(0, "rgba(0,0,0,0.55)");
+  rightAO.addColorStop(1, "rgba(0,0,0,0)");
+  sctx.fillStyle = rightAO;
+  sctx.fillRect(BASEMENT_BOUNDS.right - aoSize, BASEMENT_BOUNDS.y, aoSize, BASEMENT_BOUNDS.height);
+
+  // Heavy reinforced Exit Door on north wall
+  const { exitDoor } = ROOM_LAYOUT;
+  sctx.fillStyle = "#2b1d17";
+  sctx.fillRect(exitDoor.x, exitDoor.y, exitDoor.width, exitDoor.height);
+  sctx.strokeStyle = "#4f372b";
+  sctx.lineWidth = 2;
+  sctx.strokeRect(exitDoor.x, exitDoor.y, exitDoor.width, exitDoor.height);
+  // Metal reinforcement bars
+  sctx.fillStyle = "#343b46";
+  sctx.fillRect(exitDoor.x + 6, exitDoor.y + 8, exitDoor.width - 12, 4);
+  sctx.fillRect(exitDoor.x + 6, exitDoor.y + exitDoor.height - 12, exitDoor.width - 12, 4);
+  // Rusted padlock / handle
+  sctx.fillStyle = "#b45309";
+  sctx.beginPath();
+  sctx.arc(exitDoor.x + exitDoor.width - 14, exitDoor.y + exitDoor.height / 2, 4, 0, Math.PI * 2);
+  sctx.fill();
+
+  // Breaker Box on north wall
+  const { breakerBox } = ROOM_LAYOUT;
+  sctx.fillStyle = "#28303d";
+  sctx.fillRect(breakerBox.x, breakerBox.y, breakerBox.width, breakerBox.height);
+  sctx.strokeStyle = "#475569";
+  sctx.lineWidth = 1.5;
+  sctx.strokeRect(breakerBox.x, breakerBox.y, breakerBox.width, breakerBox.height);
+}
+
+function drawCastShadow(cx, cy, w, h) {
+  const dx = cx - LIGHT_SOURCE.x;
+  const dy = cy - LIGHT_SOURCE.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  const offset = Math.min(18, 6 + dist * 0.03);
+  const sx = (dx / dist) * offset;
+  const sy = (dy / dist) * offset;
+
+  ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+  ctx.fillRect(cx - w / 2 + sx, cy - h / 2 + sy, w, h);
 }
 
 function renderRoomLayout() {
-  // Wall pipes
-  ctx.fillStyle = "#3a4356";
+  // Pipes along walls
   for (const pipe of ROOM_LAYOUT.pipes) {
+    ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+    ctx.fillRect(pipe.x + 3, pipe.y + 3, pipe.width, pipe.height);
+
+    ctx.fillStyle = "#3b424c";
     ctx.fillRect(pipe.x, pipe.y, pipe.width, pipe.height);
+
+    // Rust & highlight streak
+    ctx.fillStyle = "#5c3424";
+    if (pipe.vertical) {
+      ctx.fillRect(pipe.x + 2, pipe.y + 24, pipe.width - 4, 18);
+      ctx.fillRect(pipe.x + 2, pipe.y + pipe.height - 42, pipe.width - 4, 22);
+      // Pipe flanges
+      ctx.fillStyle = "#525b68";
+      ctx.fillRect(pipe.x - 2, pipe.y + 40, pipe.width + 4, 5);
+      ctx.fillRect(pipe.x - 2, pipe.y + pipe.height - 50, pipe.width + 4, 5);
+    } else {
+      ctx.fillRect(pipe.x + 30, pipe.y + 2, 24, pipe.height - 4);
+      ctx.fillStyle = "#525b68";
+      ctx.fillRect(pipe.x + 60, pipe.y - 2, 5, pipe.height + 4);
+      ctx.fillRect(pipe.x + pipe.width - 65, pipe.y - 2, 5, pipe.height + 4);
+    }
   }
 
-  // Wooden crates
-  for (const crate of ROOM_LAYOUT.crates) {
-    ctx.fillStyle = "#4a3525";
-    ctx.fillRect(crate.x, crate.y, crate.width, crate.height);
-    ctx.strokeStyle = "#6e5038";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(crate.x, crate.y, crate.width, crate.height);
-
-    // Diagonal brace
+  // Metal shelving unit (left wall)
+  const { shelf } = ROOM_LAYOUT;
+  drawCastShadow(shelf.x + shelf.width / 2, shelf.y + shelf.height / 2, shelf.width, shelf.height);
+  ctx.fillStyle = "#262c36";
+  ctx.fillRect(shelf.x, shelf.y, shelf.width, shelf.height);
+  ctx.strokeStyle = "#475161";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(shelf.x, shelf.y, shelf.width, shelf.height);
+  for (let sy = shelf.y + 32; sy < shelf.y + shelf.height; sy += 32) {
     ctx.beginPath();
-    ctx.moveTo(crate.x + 4, crate.y + 4);
-    ctx.lineTo(crate.x + crate.width - 4, crate.y + crate.height - 4);
+    ctx.moveTo(shelf.x, sy);
+    ctx.lineTo(shelf.x + shelf.width, sy);
+    ctx.stroke();
+  }
+
+  // Wooden crates with cast shadows
+  for (const crate of ROOM_LAYOUT.crates) {
+    const cx = crate.x + crate.width / 2;
+    const cy = crate.y + crate.height / 2;
+    drawCastShadow(cx, cy, crate.width, crate.height);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(crate.angle || 0);
+    const hw = crate.width / 2;
+    const hh = crate.height / 2;
+
+    ctx.fillStyle = "#3f2d20";
+    ctx.fillRect(-hw, -hh, crate.width, crate.height);
+    ctx.strokeStyle = "#5e4430";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-hw, -hh, crate.width, crate.height);
+
+    // Plank & diagonal brace
+    ctx.beginPath();
+    ctx.moveTo(-hw + 4, -hh + 4);
+    ctx.lineTo(hw - 4, hh - 4);
+    ctx.moveTo(-hw + 4, hh - 4);
+    ctx.lineTo(hw - 4, -hh + 4);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Rusted metal barrels
+  for (const b of ROOM_LAYOUT.barrels) {
+    const dx = b.x - LIGHT_SOURCE.x;
+    const dy = b.y - LIGHT_SOURCE.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+    ctx.beginPath();
+    ctx.arc(b.x + (dx / dist) * 10, b.y + (dy / dist) * 10, b.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Barrel body
+    ctx.fillStyle = "#2d3742";
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rust patch
+    ctx.fillStyle = `rgba(120, 53, 15, ${b.rust * 0.65})`;
+    ctx.beginPath();
+    ctx.arc(b.x - 4, b.y + 3, b.radius * 0.55, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rim
+    ctx.strokeStyle = "#4b5563";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.radius - 1, 0, Math.PI * 2);
     ctx.stroke();
   }
 
   // Workbench
   const { workbench } = ROOM_LAYOUT;
-  ctx.fillStyle = "#3d2e24";
+  drawCastShadow(
+    workbench.x + workbench.width / 2,
+    workbench.y + workbench.height / 2,
+    workbench.width,
+    workbench.height
+  );
+  ctx.fillStyle = "#36271e";
   ctx.fillRect(workbench.x, workbench.y, workbench.width, workbench.height);
-  ctx.strokeStyle = "#5c4536";
+  ctx.strokeStyle = "#523c2e";
   ctx.lineWidth = 2;
   ctx.strokeRect(workbench.x, workbench.y, workbench.width, workbench.height);
+  // Clutter on workbench (tools/metal plate)
+  ctx.fillStyle = "#4b5563";
+  ctx.fillRect(workbench.x + 18, workbench.y + 14, 28, 16);
+  ctx.fillStyle = "#78350f";
+  ctx.fillRect(workbench.x + 92, workbench.y + 18, 34, 8);
+
+  // Old wooden table & chair
+  const { table, chair } = ROOM_LAYOUT;
+  drawCastShadow(table.x + table.width / 2, table.y + table.height / 2, table.width, table.height);
+  ctx.fillStyle = "#33251d";
+  ctx.fillRect(table.x, table.y, table.width, table.height);
+  ctx.strokeStyle = "#4d382c";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(table.x, table.y, table.width, table.height);
+
+  drawCastShadow(chair.x + chair.width / 2, chair.y + chair.height / 2, chair.width, chair.height);
+  ctx.fillStyle = "#2b1f18";
+  ctx.fillRect(chair.x, chair.y, chair.width, chair.height);
+  ctx.strokeStyle = "#443227";
+  ctx.strokeRect(chair.x, chair.y, chair.width, chair.height);
 }
 
 function renderLighting() {
-  // Subtle overhead basement bulb vignette
-  const cx = LOGICAL_WIDTH / 2;
-  const cy = LOGICAL_HEIGHT / 2;
-  const flicker = 0.03 * Math.sin(gameState.elapsed * 7);
-  const gradient = ctx.createRadialGradient(cx, cy, 80, cx, cy, 520);
-  gradient.addColorStop(0, `rgba(255, 235, 180, ${(0.06 + flicker).toFixed(3)})`);
-  gradient.addColorStop(1, "rgba(5, 7, 11, 0.55)");
+  // Erratic horror-style bulb flicker
+  const t = gameState.elapsed;
+  const flickerWave =
+    Math.sin(t * 7.3) * 0.015 +
+    Math.sin(t * 23.7) * 0.01 +
+    (Math.sin(t * 53) > 0.96 ? -0.08 : 0);
 
-  ctx.fillStyle = gradient;
+  // Main overhead warm-sickly tungsten pool
+  const grad = ctx.createRadialGradient(
+    LIGHT_SOURCE.x,
+    LIGHT_SOURCE.y,
+    30,
+    LIGHT_SOURCE.x,
+    LIGHT_SOURCE.y,
+    470
+  );
+  grad.addColorStop(0, `rgba(255, 225, 160, ${(0.11 + flickerWave).toFixed(3)})`);
+  grad.addColorStop(0.45, "rgba(18, 22, 30, 0.28)");
+  grad.addColorStop(1, "rgba(3, 4, 7, 0.84)");
+
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  // Subtle breaker-box red/amber indicator glow
+  const { breakerBox } = ROOM_LAYOUT;
+  const ledPulse = 0.35 + 0.25 * Math.sin(t * 3.2);
+  ctx.fillStyle = `rgba(220, 38, 38, ${ledPulse.toFixed(2)})`;
+  ctx.beginPath();
+  ctx.arc(breakerBox.x + breakerBox.width - 7, breakerBox.y + 8, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Drifting dust motes in the light cone
+  for (const m of gameState.dustMotes) {
+    const dist = Math.hypot(m.x - LIGHT_SOURCE.x, m.y - LIGHT_SOURCE.y);
+    if (dist < 260) {
+      const fade = 1 - dist / 260;
+      ctx.fillStyle = `rgba(255, 235, 195, ${(m.alpha * fade).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+function update(dt) {
+  gameState.elapsed += dt;
+  for (const m of gameState.dustMotes) {
+    m.x += m.vx * dt;
+    m.y += m.vy * dt;
+    if (m.y < BASEMENT_BOUNDS.y) {
+      m.y = BASEMENT_BOUNDS.bottom;
+    }
+    if (m.x < BASEMENT_BOUNDS.x) {
+      m.x = BASEMENT_BOUNDS.right;
+    } else if (m.x > BASEMENT_BOUNDS.right) {
+      m.x = BASEMENT_BOUNDS.x;
+    }
+  }
 }
 
 function render() {
-  renderWalls();
+  ctx.drawImage(staticCanvas, 0, 0);
   renderRoomLayout();
   renderLighting();
 }
@@ -192,6 +549,8 @@ function gameLoop(timestamp) {
 }
 
 function init() {
+  buildStaticEnvironment();
+  initDustMotes();
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
   requestAnimationFrame(gameLoop);
