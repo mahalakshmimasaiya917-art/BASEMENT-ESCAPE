@@ -726,6 +726,11 @@ function init() {
   window.addEventListener("blur", () => {
     gameState.keys.clear();
   });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      gameState.keys.clear();
+    }
+  });
   requestAnimationFrame(gameLoop);
 }
 
