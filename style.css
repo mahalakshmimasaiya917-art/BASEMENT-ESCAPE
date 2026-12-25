@@ -1,0 +1,34 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  background-color: #0b0d12;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+#game-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+#gameCanvas {
+  display: block;
+  background-color: #141821;
+  border: 2px solid #262c3a;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.75);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
