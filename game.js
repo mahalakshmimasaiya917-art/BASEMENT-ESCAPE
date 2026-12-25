@@ -17,6 +17,13 @@ const LIGHT_SOURCE = {
   y: LOGICAL_HEIGHT * 0.46,
 };
 
+const PLAYER_CONFIG = {
+  startX: LOGICAL_WIDTH * 0.5,
+  startY: LOGICAL_HEIGHT * 0.62,
+  radius: 14,
+  speed: 175,
+};
+
 const ROOM_LAYOUT = {
   exitDoor: { x: LOGICAL_WIDTH / 2 - 48, y: 10, width: 96, height: 38 },
   breakerBox: { x: 180, y: 14, width: 38, height: 28 },
@@ -59,6 +66,17 @@ const gameState = {
   elapsed: 0,
   scale: 1,
   dustMotes: [],
+  keys: new Set(),
+  player: {
+    x: PLAYER_CONFIG.startX,
+    y: PLAYER_CONFIG.startY,
+    radius: PLAYER_CONFIG.radius,
+    speed: PLAYER_CONFIG.speed,
+    angle: -Math.PI / 2,
+    isMoving: false,
+    walkCycle: 0,
+    idleCycle: 0,
+  },
 };
 
 // Deterministic PRNG for procedural cracks, grime, and speckles
@@ -512,8 +530,150 @@ function renderLighting() {
   }
 }
 
+function resolvePlayerCollisions(nx, ny, radius) {
+  let x = Math.max(BASEMENT_BOUNDS.x + radius, Math.min(BASEMENT_BOUNDS.right - radius, nx));
+  let y = Math.max(BASEMENT_BOUNDS.y + radius, Math.min(BASEMENT_BOUNDS.bottom - radius, ny));
+
+  const solids = [
+    ...ROOM_LAYOUT.crates,
+    ROOM_LAYOUT.workbench,
+    ROOM_LAYOUT.shelf,
+    ROOM_LAYOUT.table,
+    ROOM_LAYOUT.chair,
+  ];
+
+  for (const rect of solids) {
+    const closestX = Math.max(rect.x, Math.min(x, rect.x + rect.width));
+    const closestY = Math.max(rect.y, Math.min(y, rect.y + rect.height));
+    const dx = x - closestX;
+    const dy = y - closestY;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq < radius * radius) {
+      const dist = Math.sqrt(distSq) || 0.001;
+      const overlap = radius - dist;
+      x += (dx / dist) * overlap;
+      y += (dy / dist) * overlap;
+    }
+  }
+
+  for (const b of ROOM_LAYOUT.barrels) {
+    const dx = x - b.x;
+    const dy = y - b.y;
+    const minDist = radius + b.radius;
+    const distSq = dx * dx + dy * dy;
+    if (distSq < minDist * minDist) {
+      const dist = Math.sqrt(distSq) || 0.001;
+      const overlap = minDist - dist;
+      x += (dx / dist) * overlap;
+      y += (dy / dist) * overlap;
+    }
+  }
+
+  return { x, y };
+}
+
+function renderPlayer() {
+  const p = gameState.player;
+  const breath = p.isMoving ? 0 : Math.sin(p.idleCycle * 2.6) * 0.8;
+  const stride = p.isMoving ? Math.sin(p.walkCycle) : 0;
+  const sway = p.isMoving ? Math.cos(p.walkCycle) * 1.2 : 0;
+
+  // Player cast shadow
+  const dx = p.x - LIGHT_SOURCE.x;
+  const dy = p.y - LIGHT_SOURCE.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+  ctx.beginPath();
+  ctx.ellipse(
+    p.x + (dx / dist) * 8,
+    p.y + (dy / dist) * 8,
+    p.radius + 2,
+    p.radius - 1,
+    0,
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(p.angle);
+
+  // Feet (animated during walk)
+  ctx.fillStyle = "#18181b";
+  ctx.beginPath();
+  ctx.ellipse(stride * 5, -6, 5, 3.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(-stride * 5, 6, 5, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Torso / dark jacket
+  ctx.fillStyle = "#2b3a4a";
+  ctx.beginPath();
+  ctx.ellipse(0, sway * 0.5, 9 + breath * 0.4, 13 + breath * 0.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#111827";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Arms
+  ctx.fillStyle = "#374151";
+  ctx.beginPath();
+  ctx.ellipse(3 - stride * 3, -11, 5, 3, 0.2, 0, Math.PI * 2);
+  ctx.ellipse(4 + stride * 3, 11, 5, 3, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Handheld flashlight in right hand
+  ctx.fillStyle = "#9ca3af";
+  ctx.fillRect(7 + stride * 2, 8, 7, 3);
+
+  // Head
+  ctx.fillStyle = "#d6b89c";
+  ctx.beginPath();
+  ctx.arc(2, 0, 7.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hair / hood
+  ctx.fillStyle = "#1f2937";
+  ctx.beginPath();
+  ctx.arc(0, 0, 7.8, Math.PI * 0.55, Math.PI * 1.45);
+  ctx.fill();
+
+  ctx.restore();
+}
+
 function update(dt) {
   gameState.elapsed += dt;
+
+  const p = gameState.player;
+  let moveX = 0;
+  let moveY = 0;
+
+  if (gameState.keys.has("KeyW") || gameState.keys.has("ArrowUp")) moveY -= 1;
+  if (gameState.keys.has("KeyS") || gameState.keys.has("ArrowDown")) moveY += 1;
+  if (gameState.keys.has("KeyA") || gameState.keys.has("ArrowLeft")) moveX -= 1;
+  if (gameState.keys.has("KeyD") || gameState.keys.has("ArrowRight")) moveX += 1;
+
+  if (moveX !== 0 || moveY !== 0) {
+    const len = Math.hypot(moveX, moveY);
+    moveX /= len;
+    moveY /= len;
+
+    const nextPos = resolvePlayerCollisions(
+      p.x + moveX * p.speed * dt,
+      p.y + moveY * p.speed * dt,
+      p.radius
+    );
+    p.x = nextPos.x;
+    p.y = nextPos.y;
+    p.angle = Math.atan2(moveY, moveX);
+    p.isMoving = true;
+    p.walkCycle += dt * 11;
+  } else {
+    p.isMoving = false;
+    p.idleCycle += dt;
+  }
+
   for (const m of gameState.dustMotes) {
     m.x += m.vx * dt;
     m.y += m.vy * dt;
@@ -531,6 +691,7 @@ function update(dt) {
 function render() {
   ctx.drawImage(staticCanvas, 0, 0);
   renderRoomLayout();
+  renderPlayer();
   renderLighting();
 }
 
@@ -553,6 +714,18 @@ function init() {
   initDustMotes();
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
+  window.addEventListener("keydown", (e) => {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+      e.preventDefault();
+    }
+    gameState.keys.add(e.code);
+  });
+  window.addEventListener("keyup", (e) => {
+    gameState.keys.delete(e.code);
+  });
+  window.addEventListener("blur", () => {
+    gameState.keys.clear();
+  });
   requestAnimationFrame(gameLoop);
 }
 
