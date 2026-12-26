@@ -84,6 +84,8 @@ const gameState = {
   dustMotes: [],
   collectibleKeys: [],
   collectedKeysCount: 0,
+  level: 1,
+  score: 0,
   exitUnlocked: false,
   status: "playing", // "playing" | "won" | "lost"
   dangerLevel: 0,
@@ -141,6 +143,7 @@ function initCollectibleKeys() {
     phase: index * 1.3,
   }));
   gameState.collectedKeysCount = 0;
+  gameState.score = 0;
   gameState.exitUnlocked = false;
   gameState.status = "playing";
   gameState.dangerLevel = 0;
@@ -593,6 +596,7 @@ function renderLighting() {
     if (dist < p.radius + keyItem.radius) {
       gameState.collectibleKeys.splice(i, 1);
       gameState.collectedKeysCount += 1;
+      gameState.score += 100;
       if (gameState.collectedKeysCount >= KEY_SPAWN_POINTS.length) {
         gameState.exitUnlocked = true;
         gameState.statusMessage = "All keys collected! Exit door unlocked.";
@@ -607,6 +611,7 @@ function renderLighting() {
   if (nearExitX && nearExitY) {
     if (gameState.exitUnlocked) {
       gameState.status = "won";
+      gameState.score += 500;
       gameState.statusMessage = "You escaped the basement!";
       gameState.statusTimer = 0;
     } else {
@@ -819,6 +824,7 @@ function update(dt) {
     if (dist < p.radius + keyItem.radius) {
       gameState.collectibleKeys.splice(i, 1);
       gameState.collectedKeysCount += 1;
+      gameState.score += 100;
       if (gameState.collectedKeysCount >= KEY_SPAWN_POINTS.length) {
         gameState.exitUnlocked = true;
         gameState.statusMessage = "All keys collected! Exit door unlocked.";
@@ -833,6 +839,7 @@ function update(dt) {
   if (nearExitX && nearExitY) {
     if (gameState.exitUnlocked) {
       gameState.status = "won";
+      gameState.score += 500;
       gameState.statusMessage = "You escaped the basement!";
       gameState.statusTimer = 0;
     } else {
@@ -950,15 +957,17 @@ function renderExitDoor() {
 function renderHud() {
   ctx.save();
   ctx.font = "600 14px system-ui, -apple-system, sans-serif";
+  const hudText = `Level: ${gameState.level}  |  Keys: ${gameState.collectedKeysCount} / ${KEY_SPAWN_POINTS.length}  |  Score: ${gameState.score}`;
+  const hudW = ctx.measureText(hudText).width + 24;
   ctx.fillStyle = "rgba(18, 20, 24, 0.72)";
-  ctx.fillRect(16, 12, 124, 28);
+  ctx.fillRect(16, 12, hudW, 28);
   ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
   ctx.lineWidth = 1;
-  ctx.strokeRect(16, 12, 124, 28);
+  ctx.strokeRect(16, 12, hudW, 28);
 
   ctx.fillStyle = "#f4cf6a";
   ctx.textBaseline = "middle";
-  ctx.fillText(`Keys: ${gameState.collectedKeysCount} / ${KEY_SPAWN_POINTS.length}`, 28, 26);
+  ctx.fillText(hudText, 28, 26);
 
   // Training environment controls & objective guide
   ctx.font = "500 12px system-ui, -apple-system, sans-serif";
