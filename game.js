@@ -77,8 +77,10 @@ const KEY_SPAWN_POINTS = [
 
 const CREATURE_PATROL_WAYPOINTS = [
   { x: 200, y: 175 },
+  { x: 480, y: 115 },
   { x: 580, y: 175 },
-  { x: 580, y: 390 },
+  { x: 580, y: 360 },
+  { x: 330, y: 350 },
   { x: 200, y: 390 },
 ];
 
@@ -107,7 +109,9 @@ const gameState = {
     x: CREATURE_PATROL_WAYPOINTS[0].x,
     y: CREATURE_PATROL_WAYPOINTS[0].y,
     radius: 16,
-    speed: 78,
+    speed: 95,
+    detectRange: 175,
+    chasing: false,
     angle: 0,
     walkCycle: 0,
     patrolIndex: 1,
@@ -174,7 +178,7 @@ function startLevel(levelNum) {
   initCollectibleKeys();
   initCreature();
   initMovingBlockers();
-  gameState.creature.speed = levelNum === 1 ? 78 : 105;
+  gameState.creature.speed = levelNum === 1 ? 95 : 130;
 }
 
 function resetGame() {
@@ -185,6 +189,7 @@ function resetGame() {
 function initCreature() {
   gameState.creature.x = CREATURE_PATROL_WAYPOINTS[0].x;
   gameState.creature.y = CREATURE_PATROL_WAYPOINTS[0].y;
+  gameState.creature.chasing = false;
   gameState.creature.angle = 0;
   gameState.creature.walkCycle = 0;
   gameState.creature.patrolIndex = 1;
@@ -842,6 +847,22 @@ function renderPlayer() {
 
 function updateCreature(dt) {
   const c = gameState.creature;
+  const p = gameState.player;
+  const distToPlayer = Math.hypot(p.x - c.x, p.y - c.y);
+
+  if (distToPlayer < c.detectRange) {
+    c.chasing = true;
+    const nx = (p.x - c.x) / (distToPlayer || 1);
+    const ny = (p.y - c.y) / (distToPlayer || 1);
+    const chaseSpeed = c.speed * 1.22;
+    c.x += nx * chaseSpeed * dt;
+    c.y += ny * chaseSpeed * dt;
+    c.angle = Math.atan2(ny, nx);
+    c.walkCycle += dt * 9.5;
+    return;
+  }
+
+  c.chasing = false;
   const target = CREATURE_PATROL_WAYPOINTS[c.patrolIndex];
   const dx = target.x - c.x;
   const dy = target.y - c.y;
@@ -1156,12 +1177,13 @@ function renderCreature() {
   ctx.rotate(c.angle + twitch);
 
   // Eerie dark-red aura
-  const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, 26);
-  aura.addColorStop(0, "rgba(140, 20, 25, 0.35)");
+  const auraRadius = c.chasing ? 32 : 26;
+  const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, auraRadius);
+  aura.addColorStop(0, c.chasing ? "rgba(210, 30, 35, 0.52)" : "rgba(140, 20, 25, 0.35)");
   aura.addColorStop(1, "rgba(140, 20, 25, 0)");
   ctx.fillStyle = aura;
   ctx.beginPath();
-  ctx.arc(0, 0, 26, 0, Math.PI * 2);
+  ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
   ctx.fill();
 
   // Animated reaching limbs
