@@ -960,6 +960,21 @@ function renderHud() {
   ctx.textBaseline = "middle";
   ctx.fillText(`Keys: ${gameState.collectedKeysCount} / ${KEY_SPAWN_POINTS.length}`, 28, 26);
 
+  // Training environment controls & objective guide
+  ctx.font = "500 12px system-ui, -apple-system, sans-serif";
+  const guideText = "WASD / Arrows: Move  |  Collect 4 Keys  |  Avoid Creature  |  Reach Top Exit";
+  const guideW = ctx.measureText(guideText).width + 28;
+  const guideX = (LOGICAL_WIDTH - guideW) / 2;
+  const guideY = LOGICAL_HEIGHT - 34;
+  ctx.fillStyle = "rgba(18, 20, 24, 0.72)";
+  ctx.fillRect(guideX, guideY, guideW, 24);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
+  ctx.strokeRect(guideX, guideY, guideW, 24);
+  ctx.fillStyle = "#cfd6e0";
+  ctx.textAlign = "center";
+  ctx.fillText(guideText, LOGICAL_WIDTH / 2, guideY + 12);
+  ctx.textAlign = "left";
+
   if (gameState.dangerLevel > 0 && gameState.status === "playing") {
     ctx.fillStyle = `rgba(160, 18, 24, ${0.22 * gameState.dangerLevel})`;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
