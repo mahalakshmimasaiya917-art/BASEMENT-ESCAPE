@@ -702,7 +702,8 @@ function renderLighting() {
   if (nearExitX && nearExitY) {
     if (gameState.exitUnlocked) {
       gameState.status = "won";
-      gameState.score += 500;
+      const timeBonus = Math.ceil(gameState.timeRemaining) * 10;
+      gameState.score += 500 + timeBonus;
       gameState.statusMessage =
         gameState.level === 1 ? "Level 1 Complete!" : "You escaped the basement!";
       gameState.statusTimer = 0;
@@ -975,7 +976,8 @@ function update(dt) {
   if (nearExitX && nearExitY) {
     if (gameState.exitUnlocked) {
       gameState.status = "won";
-      gameState.score += 500;
+      const timeBonus = Math.ceil(gameState.timeRemaining) * 10;
+      gameState.score += 500 + timeBonus;
       gameState.statusMessage =
         gameState.level === 1 ? "Level 1 Complete!" : "You escaped the basement!";
       gameState.statusTimer = 0;
