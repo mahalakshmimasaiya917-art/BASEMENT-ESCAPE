@@ -50,6 +50,11 @@ const ROOM_LAYOUT = {
     { x: 240, y: 48, width: 210, height: 12, vertical: false },
     { x: 530, y: 480, width: 220, height: 12, vertical: false },
   ],
+  interiorWalls: [
+    { x: 295, y: 110, width: 22, height: 150 },
+    { x: 635, y: 130, width: 22, height: 155 },
+    { x: 360, y: 410, width: 210, height: 22 },
+  ],
 };
 
 const canvas = document.getElementById("gameCanvas");
@@ -392,6 +397,19 @@ function buildStaticEnvironment() {
   sctx.fillRect(BASEMENT_BOUNDS.right - aoSize, BASEMENT_BOUNDS.y, aoSize, BASEMENT_BOUNDS.height);
 
   // Heavy reinforced Exit Door on north wall
+  // Interior partition walls for narrow pathways
+  for (const wall of ROOM_LAYOUT.interiorWalls) {
+    sctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    sctx.fillRect(wall.x + 4, wall.y + 5, wall.width, wall.height);
+
+    sctx.fillStyle = "#3a3f47";
+    sctx.fillRect(wall.x, wall.y, wall.width, wall.height);
+
+    sctx.strokeStyle = "#22262c";
+    sctx.lineWidth = 2;
+    sctx.strokeRect(wall.x, wall.y, wall.width, wall.height);
+  }
+
   const { exitDoor } = ROOM_LAYOUT;
   sctx.fillStyle = "#2b1d17";
   sctx.fillRect(exitDoor.x, exitDoor.y, exitDoor.width, exitDoor.height);
@@ -611,6 +629,19 @@ function renderLighting() {
     }
   }
 
+  // Interior partition walls for narrow pathways
+  for (const wall of ROOM_LAYOUT.interiorWalls) {
+    sctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    sctx.fillRect(wall.x + 4, wall.y + 5, wall.width, wall.height);
+
+    sctx.fillStyle = "#3a3f47";
+    sctx.fillRect(wall.x, wall.y, wall.width, wall.height);
+
+    sctx.strokeStyle = "#22262c";
+    sctx.lineWidth = 2;
+    sctx.strokeRect(wall.x, wall.y, wall.width, wall.height);
+  }
+
   const { exitDoor } = ROOM_LAYOUT;
   const nearExitX = p.x >= exitDoor.x - 10 && p.x <= exitDoor.x + exitDoor.width + 10;
   const nearExitY = p.y <= BASEMENT_BOUNDS.y + p.radius + 14;
@@ -665,6 +696,7 @@ function resolvePlayerCollisions(nx, ny, radius) {
     ROOM_LAYOUT.shelf,
     ROOM_LAYOUT.table,
     ROOM_LAYOUT.chair,
+    ...ROOM_LAYOUT.interiorWalls,
   ];
 
   for (const rect of solids) {
@@ -840,6 +872,19 @@ function update(dt) {
     }
   }
 
+  // Interior partition walls for narrow pathways
+  for (const wall of ROOM_LAYOUT.interiorWalls) {
+    sctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    sctx.fillRect(wall.x + 4, wall.y + 5, wall.width, wall.height);
+
+    sctx.fillStyle = "#3a3f47";
+    sctx.fillRect(wall.x, wall.y, wall.width, wall.height);
+
+    sctx.strokeStyle = "#22262c";
+    sctx.lineWidth = 2;
+    sctx.strokeRect(wall.x, wall.y, wall.width, wall.height);
+  }
+
   const { exitDoor } = ROOM_LAYOUT;
   const nearExitX = p.x >= exitDoor.x - 10 && p.x <= exitDoor.x + exitDoor.width + 10;
   const nearExitY = p.y <= BASEMENT_BOUNDS.y + p.radius + 14;
@@ -935,6 +980,19 @@ function renderCollectibleKeys() {
 }
 
 function renderExitDoor() {
+  // Interior partition walls for narrow pathways
+  for (const wall of ROOM_LAYOUT.interiorWalls) {
+    sctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    sctx.fillRect(wall.x + 4, wall.y + 5, wall.width, wall.height);
+
+    sctx.fillStyle = "#3a3f47";
+    sctx.fillRect(wall.x, wall.y, wall.width, wall.height);
+
+    sctx.strokeStyle = "#22262c";
+    sctx.lineWidth = 2;
+    sctx.strokeRect(wall.x, wall.y, wall.width, wall.height);
+  }
+
   const { exitDoor } = ROOM_LAYOUT;
   const cx = exitDoor.x + exitDoor.width / 2;
   const cy = exitDoor.y + exitDoor.height / 2;
