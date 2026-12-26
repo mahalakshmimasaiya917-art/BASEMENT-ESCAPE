@@ -143,7 +143,6 @@ function initCollectibleKeys() {
     phase: index * 1.3,
   }));
   gameState.collectedKeysCount = 0;
-  gameState.score = 0;
   gameState.exitUnlocked = false;
   gameState.status = "playing";
   gameState.dangerLevel = 0;
@@ -151,7 +150,7 @@ function initCollectibleKeys() {
   gameState.statusTimer = 0;
 }
 
-function resetGame() {
+function startLevel(levelNum) {
   const p = gameState.player;
   p.x = PLAYER_CONFIG.startX;
   p.y = PLAYER_CONFIG.startY;
@@ -160,8 +159,15 @@ function resetGame() {
   p.walkCycle = 0;
   p.idleCycle = 0;
   gameState.keys.clear();
+  gameState.level = levelNum;
   initCollectibleKeys();
   initCreature();
+  gameState.creature.speed = levelNum === 1 ? 78 : 105;
+}
+
+function resetGame() {
+  gameState.score = 0;
+  startLevel(1);
 }
 
 function initCreature() {
@@ -612,7 +618,8 @@ function renderLighting() {
     if (gameState.exitUnlocked) {
       gameState.status = "won";
       gameState.score += 500;
-      gameState.statusMessage = "You escaped the basement!";
+      gameState.statusMessage =
+        gameState.level === 1 ? "Level 1 Complete!" : "You escaped the basement!";
       gameState.statusTimer = 0;
     } else {
       gameState.statusMessage = `Door locked (${gameState.collectedKeysCount}/${KEY_SPAWN_POINTS.length} keys)`;
@@ -840,7 +847,8 @@ function update(dt) {
     if (gameState.exitUnlocked) {
       gameState.status = "won";
       gameState.score += 500;
-      gameState.statusMessage = "You escaped the basement!";
+      gameState.statusMessage =
+        gameState.level === 1 ? "Level 1 Complete!" : "You escaped the basement!";
       gameState.statusTimer = 0;
     } else {
       gameState.statusMessage = `Door locked (${gameState.collectedKeysCount}/${KEY_SPAWN_POINTS.length} keys)`;
@@ -1017,7 +1025,11 @@ function renderHud() {
     if (isEnded) {
       ctx.font = "500 13px system-ui, -apple-system, sans-serif";
       ctx.fillStyle = "#b8c0cc";
-      ctx.fillText("Press R or Enter to restart", LOGICAL_WIDTH / 2, by + 46);
+      const subText =
+        gameState.status === "won" && gameState.level === 1
+          ? "Press R or Enter for Level 2"
+          : "Press R or Enter to restart";
+      ctx.fillText(subText, LOGICAL_WIDTH / 2, by + 46);
     }
   }
   ctx.restore();
@@ -1122,7 +1134,11 @@ function init() {
       e.preventDefault();
     }
     if (gameState.status !== "playing" && (e.code === "KeyR" || e.code === "Enter")) {
-      resetGame();
+      if (gameState.status === "won" && gameState.level === 1) {
+        startLevel(2);
+      } else {
+        resetGame();
+      }
       return;
     }
     gameState.keys.add(e.code);
