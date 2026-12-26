@@ -104,6 +104,7 @@ const gameState = {
   collectibleKeys: [],
   collectedKeysCount: 0,
   movingBlockers: [],
+  particles: [],
   level: 1,
   score: 0,
   timeRemaining: 60,
@@ -144,6 +145,123 @@ function createRng(seed) {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 4294967296;
   };
+}
+
+let audioCtx = null;
+let ambienceStarted = false;
+
+function ensureAudio() {
+  if (!audioCtx) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return null;
+    audioCtx = new AudioContext();
+  }
+  if (audioCtx.state === "suspended") {
+    audioCtx.resume();
+  }
+  if (!ambienceStarted) {
+    ambienceStarted = true;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.value = 46;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 110;
+    gain.gain.value = 0.035;
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+  }
+  return audioCtx;
+}
+
+function playSound(type) {
+  const ctxAudio = ensureAudio();
+  if (!ctxAudio) return;
+  const now = ctxAudio.currentTime;
+  const osc = ctxAudio.createOscillator();
+  const gain = ctxAudio.createGain();
+  osc.connect(gain);
+  gain.connect(ctxAudio.destination);
+
+  if (type === "key") {
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.exponentialRampToValueAtTime(990, now + 0.14);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  } else if (type === "unlock") {
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(440, now);
+    osc.frequency.exponentialRampToValueAtTime(660, now + 0.25);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+    osc.start(now);
+    osc.stop(now + 0.35);
+  } else if (type === "caught") {
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(150, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.45);
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    osc.start(now);
+    osc.stop(now + 0.48);
+  } else if (type === "win") {
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(523.25, now);
+    osc.frequency.setValueAtTime(659.25, now + 0.12);
+    osc.frequency.setValueAtTime(783.99, now + 0.24);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+    osc.start(now);
+    osc.stop(now + 0.5);
+  }
+}
+
+function spawnParticles(x, y, color, count = 14) {
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+    const speed = 40 + Math.random() * 85;
+    gameState.particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 0.45 + Math.random() * 0.25,
+      maxLife: 0.7,
+      color,
+      size: 2 + Math.random() * 2.5,
+    });
+  }
+}
+
+function updateParticles(dt) {
+  for (let i = gameState.particles.length - 1; i >= 0; i--) {
+    const pt = gameState.particles[i];
+    pt.x += pt.vx * dt;
+    pt.y += pt.vy * dt;
+    pt.life -= dt;
+    if (pt.life <= 0) {
+      gameState.particles.splice(i, 1);
+    }
+  }
+}
+
+function renderParticles() {
+  for (const pt of gameState.particles) {
+    const alpha = Math.max(0, pt.life / pt.maxLife);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = pt.color;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 function initDustMotes() {
@@ -676,10 +794,13 @@ function renderLighting() {
       gameState.collectibleKeys.splice(i, 1);
       gameState.collectedKeysCount += 1;
       gameState.score += 100;
+      spawnParticles(keyItem.x, keyItem.y, "#f4cf6a", 14);
+      playSound("key");
       if (gameState.collectedKeysCount >= KEY_SPAWN_POINTS.length) {
         gameState.exitUnlocked = true;
         gameState.statusMessage = "All keys collected! Exit door unlocked.";
         gameState.statusTimer = 3.0;
+        playSound("unlock");
       }
     }
   }
@@ -708,6 +829,8 @@ function renderLighting() {
       gameState.statusMessage =
         gameState.level === 1 ? "Level 1 Complete!" : "You escaped the basement!";
       gameState.statusTimer = 0;
+      spawnParticles(p.x, p.y, "#48d178", 22);
+      playSound("win");
     } else {
       gameState.statusMessage = `Door locked (${gameState.collectedKeysCount}/${KEY_SPAWN_POINTS.length} keys)`;
       gameState.statusTimer = 1.5;
@@ -733,7 +856,10 @@ function renderLighting() {
     gameState.status = "lost";
     gameState.statusMessage = "Caught by the creature!";
     gameState.statusTimer = 0;
+    playSound("caught");
   }
+
+  updateParticles(dt);
 
   for (const m of gameState.dustMotes) {
     const dist = Math.hypot(m.x - LIGHT_SOURCE.x, m.y - LIGHT_SOURCE.y);
@@ -950,10 +1076,13 @@ function update(dt) {
       gameState.collectibleKeys.splice(i, 1);
       gameState.collectedKeysCount += 1;
       gameState.score += 100;
+      spawnParticles(keyItem.x, keyItem.y, "#f4cf6a", 14);
+      playSound("key");
       if (gameState.collectedKeysCount >= KEY_SPAWN_POINTS.length) {
         gameState.exitUnlocked = true;
         gameState.statusMessage = "All keys collected! Exit door unlocked.";
         gameState.statusTimer = 3.0;
+        playSound("unlock");
       }
     }
   }
@@ -982,6 +1111,8 @@ function update(dt) {
       gameState.statusMessage =
         gameState.level === 1 ? "Level 1 Complete!" : "You escaped the basement!";
       gameState.statusTimer = 0;
+      spawnParticles(p.x, p.y, "#48d178", 22);
+      playSound("win");
     } else {
       gameState.statusMessage = `Door locked (${gameState.collectedKeysCount}/${KEY_SPAWN_POINTS.length} keys)`;
       gameState.statusTimer = 1.5;
@@ -1007,7 +1138,10 @@ function update(dt) {
     gameState.status = "lost";
     gameState.statusMessage = "Caught by the creature!";
     gameState.statusTimer = 0;
+    playSound("caught");
   }
+
+  updateParticles(dt);
 
   for (const m of gameState.dustMotes) {
     m.x += m.vx * dt;
@@ -1371,6 +1505,7 @@ function render() {
   renderCollectibleKeys();
   renderCreature();
   renderPlayer();
+  renderParticles();
   renderLighting();
   renderHud();
 }
@@ -1398,6 +1533,7 @@ function init() {
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
   window.addEventListener("keydown", (e) => {
+    ensureAudio();
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
       e.preventDefault();
     }
@@ -1416,6 +1552,7 @@ function init() {
     gameState.keys.add(e.code);
   });
   canvas.addEventListener("click", (e) => {
+    ensureAudio();
     const rect = canvas.getBoundingClientRect();
     const cx = ((e.clientX - rect.left) / rect.width) * LOGICAL_WIDTH;
     const cy = ((e.clientY - rect.top) / rect.height) * LOGICAL_HEIGHT;
