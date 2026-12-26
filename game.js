@@ -85,8 +85,7 @@ const gameState = {
   collectibleKeys: [],
   collectedKeysCount: 0,
   exitUnlocked: false,
-  escaped: false,
-  caught: false,
+  status: "playing", // "playing" | "won" | "lost"
   dangerLevel: 0,
   statusMessage: "",
   statusTimer: 0,
@@ -143,11 +142,23 @@ function initCollectibleKeys() {
   }));
   gameState.collectedKeysCount = 0;
   gameState.exitUnlocked = false;
-  gameState.escaped = false;
-  gameState.caught = false;
+  gameState.status = "playing";
   gameState.dangerLevel = 0;
   gameState.statusMessage = "";
   gameState.statusTimer = 0;
+}
+
+function resetGame() {
+  const p = gameState.player;
+  p.x = PLAYER_CONFIG.startX;
+  p.y = PLAYER_CONFIG.startY;
+  p.angle = -Math.PI / 2;
+  p.isMoving = false;
+  p.walkCycle = 0;
+  p.idleCycle = 0;
+  gameState.keys.clear();
+  initCollectibleKeys();
+  initCreature();
 }
 
 function initCreature() {
@@ -595,7 +606,7 @@ function renderLighting() {
   const nearExitY = p.y <= BASEMENT_BOUNDS.y + p.radius + 14;
   if (nearExitX && nearExitY) {
     if (gameState.exitUnlocked) {
-      gameState.escaped = true;
+      gameState.status = "won";
       gameState.statusMessage = "You escaped the basement!";
       gameState.statusTimer = 0;
     } else {
@@ -615,7 +626,7 @@ function renderLighting() {
       : 0;
 
   if (creatureDist < p.radius + c.radius) {
-    gameState.caught = true;
+    gameState.status = "lost";
     gameState.statusMessage = "Caught by the creature!";
     gameState.statusTimer = 0;
   }
@@ -769,7 +780,7 @@ function update(dt) {
     gameState.statusTimer = Math.max(0, gameState.statusTimer - dt);
   }
 
-  if (gameState.escaped || gameState.caught) {
+  if (gameState.status !== "playing") {
     return;
   }
 
@@ -821,7 +832,7 @@ function update(dt) {
   const nearExitY = p.y <= BASEMENT_BOUNDS.y + p.radius + 14;
   if (nearExitX && nearExitY) {
     if (gameState.exitUnlocked) {
-      gameState.escaped = true;
+      gameState.status = "won";
       gameState.statusMessage = "You escaped the basement!";
       gameState.statusTimer = 0;
     } else {
@@ -841,7 +852,7 @@ function update(dt) {
       : 0;
 
   if (creatureDist < p.radius + c.radius) {
-    gameState.caught = true;
+    gameState.status = "lost";
     gameState.statusMessage = "Caught by the creature!";
     gameState.statusTimer = 0;
   }
@@ -949,29 +960,41 @@ function renderHud() {
   ctx.textBaseline = "middle";
   ctx.fillText(`Keys: ${gameState.collectedKeysCount} / ${KEY_SPAWN_POINTS.length}`, 28, 26);
 
-  if (gameState.dangerLevel > 0 && !gameState.escaped) {
+  if (gameState.dangerLevel > 0 && gameState.status === "playing") {
     ctx.fillStyle = `rgba(160, 18, 24, ${0.22 * gameState.dangerLevel})`;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
   }
 
-  if (gameState.escaped || gameState.caught || gameState.statusTimer > 0) {
+  const isEnded = gameState.status !== "playing";
+  if (isEnded || gameState.statusTimer > 0) {
     const msg = gameState.statusMessage;
     ctx.font = "700 18px system-ui, -apple-system, sans-serif";
     const textWidth = ctx.measureText(msg).width;
-    const boxW = textWidth + 36;
-    const boxH = 40;
+    const boxW = Math.max(textWidth + 36, isEnded ? 240 : 0);
+    const boxH = isEnded ? 64 : 40;
     const bx = (LOGICAL_WIDTH - boxW) / 2;
-    const by = gameState.escaped || gameState.caught ? LOGICAL_HEIGHT / 2 - 20 : 62;
+    const by = isEnded ? LOGICAL_HEIGHT / 2 - 32 : 62;
 
     ctx.fillStyle = "rgba(12, 14, 18, 0.85)";
     ctx.fillRect(bx, by, boxW, boxH);
-    ctx.strokeStyle = gameState.caught ? "#d9534f" : gameState.exitUnlocked ? "#48d178" : "#e6b84c";
+    ctx.strokeStyle =
+      gameState.status === "lost"
+        ? "#d9534f"
+        : gameState.exitUnlocked
+        ? "#48d178"
+        : "#e6b84c";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(bx, by, boxW, boxH);
 
     ctx.fillStyle = "#f5f7fa";
     ctx.textAlign = "center";
-    ctx.fillText(msg, LOGICAL_WIDTH / 2, by + boxH / 2);
+    ctx.fillText(msg, LOGICAL_WIDTH / 2, by + (isEnded ? 24 : boxH / 2));
+
+    if (isEnded) {
+      ctx.font = "500 13px system-ui, -apple-system, sans-serif";
+      ctx.fillStyle = "#b8c0cc";
+      ctx.fillText("Press R or Enter to restart", LOGICAL_WIDTH / 2, by + 46);
+    }
   }
   ctx.restore();
 }
@@ -1073,6 +1096,10 @@ function init() {
   window.addEventListener("keydown", (e) => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
       e.preventDefault();
+    }
+    if (gameState.status !== "playing" && (e.code === "KeyR" || e.code === "Enter")) {
+      resetGame();
+      return;
     }
     gameState.keys.add(e.code);
   });
