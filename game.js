@@ -86,6 +86,8 @@ const gameState = {
   collectedKeysCount: 0,
   exitUnlocked: false,
   escaped: false,
+  caught: false,
+  dangerLevel: 0,
   statusMessage: "",
   statusTimer: 0,
   keys: new Set(),
@@ -142,6 +144,8 @@ function initCollectibleKeys() {
   gameState.collectedKeysCount = 0;
   gameState.exitUnlocked = false;
   gameState.escaped = false;
+  gameState.caught = false;
+  gameState.dangerLevel = 0;
   gameState.statusMessage = "";
   gameState.statusTimer = 0;
 }
@@ -602,6 +606,20 @@ function renderLighting() {
 
   updateCreature(dt);
 
+  const c = gameState.creature;
+  const creatureDist = Math.hypot(p.x - c.x, p.y - c.y);
+  const proximityRange = 140;
+  gameState.dangerLevel =
+    creatureDist < proximityRange
+      ? Math.max(0, Math.min(1, 1 - (creatureDist - (p.radius + c.radius)) / (proximityRange - (p.radius + c.radius))))
+      : 0;
+
+  if (creatureDist < p.radius + c.radius) {
+    gameState.caught = true;
+    gameState.statusMessage = "Caught by the creature!";
+    gameState.statusTimer = 0;
+  }
+
   for (const m of gameState.dustMotes) {
     const dist = Math.hypot(m.x - LIGHT_SOURCE.x, m.y - LIGHT_SOURCE.y);
     if (dist < 260) {
@@ -751,7 +769,7 @@ function update(dt) {
     gameState.statusTimer = Math.max(0, gameState.statusTimer - dt);
   }
 
-  if (gameState.escaped) {
+  if (gameState.escaped || gameState.caught) {
     return;
   }
 
@@ -813,6 +831,20 @@ function update(dt) {
   }
 
   updateCreature(dt);
+
+  const c = gameState.creature;
+  const creatureDist = Math.hypot(p.x - c.x, p.y - c.y);
+  const proximityRange = 140;
+  gameState.dangerLevel =
+    creatureDist < proximityRange
+      ? Math.max(0, Math.min(1, 1 - (creatureDist - (p.radius + c.radius)) / (proximityRange - (p.radius + c.radius))))
+      : 0;
+
+  if (creatureDist < p.radius + c.radius) {
+    gameState.caught = true;
+    gameState.statusMessage = "Caught by the creature!";
+    gameState.statusTimer = 0;
+  }
 
   for (const m of gameState.dustMotes) {
     m.x += m.vx * dt;
@@ -917,18 +949,23 @@ function renderHud() {
   ctx.textBaseline = "middle";
   ctx.fillText(`Keys: ${gameState.collectedKeysCount} / ${KEY_SPAWN_POINTS.length}`, 28, 26);
 
-  if (gameState.escaped || gameState.statusTimer > 0) {
+  if (gameState.dangerLevel > 0 && !gameState.escaped) {
+    ctx.fillStyle = `rgba(160, 18, 24, ${0.22 * gameState.dangerLevel})`;
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+  }
+
+  if (gameState.escaped || gameState.caught || gameState.statusTimer > 0) {
     const msg = gameState.statusMessage;
     ctx.font = "700 18px system-ui, -apple-system, sans-serif";
     const textWidth = ctx.measureText(msg).width;
     const boxW = textWidth + 36;
     const boxH = 40;
     const bx = (LOGICAL_WIDTH - boxW) / 2;
-    const by = gameState.escaped ? LOGICAL_HEIGHT / 2 - 20 : 62;
+    const by = gameState.escaped || gameState.caught ? LOGICAL_HEIGHT / 2 - 20 : 62;
 
     ctx.fillStyle = "rgba(12, 14, 18, 0.85)";
     ctx.fillRect(bx, by, boxW, boxH);
-    ctx.strokeStyle = gameState.exitUnlocked ? "#48d178" : "#e6b84c";
+    ctx.strokeStyle = gameState.caught ? "#d9534f" : gameState.exitUnlocked ? "#48d178" : "#e6b84c";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(bx, by, boxW, boxH);
 
