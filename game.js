@@ -302,6 +302,7 @@ function startLevel(levelNum) {
   p.walkCycle = 0;
   p.idleCycle = 0;
   gameState.keys.clear();
+  gameState.particles = [];
   gameState.level = levelNum;
   initCollectibleKeys(levelNum);
   initCreature();
