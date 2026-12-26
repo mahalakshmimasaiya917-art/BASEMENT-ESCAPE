@@ -82,6 +82,11 @@ const CREATURE_PATROL_WAYPOINTS = [
   { x: 200, y: 390 },
 ];
 
+const MOVING_BLOCKER_CONFIGS = [
+  { x: 340, y: 285, width: 36, height: 36, axis: "x", min: 340, max: 560, speed: 65, dir: 1 },
+  { x: 700, y: 140, width: 36, height: 36, axis: "y", min: 140, max: 260, speed: 55, dir: 1 },
+];
+
 const gameState = {
   lastTime: 0,
   elapsed: 0,
@@ -89,6 +94,7 @@ const gameState = {
   dustMotes: [],
   collectibleKeys: [],
   collectedKeysCount: 0,
+  movingBlockers: [],
   level: 1,
   score: 0,
   exitUnlocked: false,
@@ -167,6 +173,7 @@ function startLevel(levelNum) {
   gameState.level = levelNum;
   initCollectibleKeys();
   initCreature();
+  initMovingBlockers();
   gameState.creature.speed = levelNum === 1 ? 78 : 105;
 }
 
@@ -181,6 +188,34 @@ function initCreature() {
   gameState.creature.angle = 0;
   gameState.creature.walkCycle = 0;
   gameState.creature.patrolIndex = 1;
+}
+
+function initMovingBlockers() {
+  gameState.movingBlockers = MOVING_BLOCKER_CONFIGS.map((cfg) => ({ ...cfg }));
+}
+
+function updateMovingBlockers(dt) {
+  for (const b of gameState.movingBlockers) {
+    if (b.axis === "x") {
+      b.x += b.dir * b.speed * dt;
+      if (b.x >= b.max) {
+        b.x = b.max;
+        b.dir = -1;
+      } else if (b.x <= b.min) {
+        b.x = b.min;
+        b.dir = 1;
+      }
+    } else {
+      b.y += b.dir * b.speed * dt;
+      if (b.y >= b.max) {
+        b.y = b.max;
+        b.dir = -1;
+      } else if (b.y <= b.min) {
+        b.y = b.min;
+        b.dir = 1;
+      }
+    }
+  }
 }
 
 function resizeCanvas() {
@@ -658,6 +693,11 @@ function renderLighting() {
     }
   }
 
+  updateMovingBlockers(dt);
+  const pushedPos = resolvePlayerCollisions(p.x, p.y, p.radius);
+  p.x = pushedPos.x;
+  p.y = pushedPos.y;
+
   updateCreature(dt);
 
   const c = gameState.creature;
@@ -697,6 +737,7 @@ function resolvePlayerCollisions(nx, ny, radius) {
     ROOM_LAYOUT.table,
     ROOM_LAYOUT.chair,
     ...ROOM_LAYOUT.interiorWalls,
+    ...gameState.movingBlockers,
   ];
 
   for (const rect of solids) {
@@ -900,6 +941,11 @@ function update(dt) {
       gameState.statusTimer = 1.5;
     }
   }
+
+  updateMovingBlockers(dt);
+  const pushedPos = resolvePlayerCollisions(p.x, p.y, p.radius);
+  p.x = pushedPos.x;
+  p.y = pushedPos.y;
 
   updateCreature(dt);
 
@@ -1155,9 +1201,35 @@ function renderCreature() {
   ctx.restore();
 }
 
+function renderMovingBlockers() {
+  for (const b of gameState.movingBlockers) {
+    ctx.save();
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.fillRect(b.x + 3, b.y + 4, b.width, b.height);
+
+    ctx.fillStyle = "#4b3b2b";
+    ctx.fillRect(b.x, b.y, b.width, b.height);
+
+    ctx.strokeStyle = "#d99b26";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(b.x + 1, b.y + 1, b.width - 2, b.height - 2);
+
+    ctx.strokeStyle = "#8a6820";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(b.x + 6, b.y + 6);
+    ctx.lineTo(b.x + b.width - 6, b.y + b.height - 6);
+    ctx.moveTo(b.x + b.width - 6, b.y + 6);
+    ctx.lineTo(b.x + 6, b.y + b.height - 6);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function render() {
   ctx.drawImage(staticCanvas, 0, 0);
   renderRoomLayout();
+  renderMovingBlockers();
   renderExitDoor();
   renderCollectibleKeys();
   renderCreature();
@@ -1185,6 +1257,7 @@ function init() {
   initDustMotes();
   initCollectibleKeys();
   initCreature();
+  initMovingBlockers();
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
   window.addEventListener("keydown", (e) => {
