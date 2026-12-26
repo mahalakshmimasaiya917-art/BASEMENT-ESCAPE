@@ -75,6 +75,13 @@ const KEY_SPAWN_POINTS = [
   { id: 4, x: 710, y: 430 },
 ];
 
+const LEVEL2_KEY_SPAWN_POINTS = [
+  { id: 1, x: 265, y: 120 },
+  { id: 2, x: 455, y: 285 },
+  { id: 3, x: 675, y: 200 },
+  { id: 4, x: 465, y: 455 },
+];
+
 const CREATURE_PATROL_WAYPOINTS = [
   { x: 200, y: 175 },
   { x: 480, y: 115 },
@@ -150,8 +157,9 @@ function initDustMotes() {
   }));
 }
 
-function initCollectibleKeys() {
-  gameState.collectibleKeys = KEY_SPAWN_POINTS.map((pt, index) => ({
+function initCollectibleKeys(levelNum = gameState.level) {
+  const spawnPoints = levelNum === 2 ? LEVEL2_KEY_SPAWN_POINTS : KEY_SPAWN_POINTS;
+  gameState.collectibleKeys = spawnPoints.map((pt, index) => ({
     id: pt.id,
     x: pt.x,
     y: pt.y,
@@ -176,7 +184,7 @@ function startLevel(levelNum) {
   p.idleCycle = 0;
   gameState.keys.clear();
   gameState.level = levelNum;
-  initCollectibleKeys();
+  initCollectibleKeys(levelNum);
   initCreature();
   initMovingBlockers();
   gameState.creature.speed = levelNum === 1 ? 95 : 130;
