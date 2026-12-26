@@ -70,6 +70,13 @@ const KEY_SPAWN_POINTS = [
   { id: 4, x: 710, y: 430 },
 ];
 
+const CREATURE_PATROL_WAYPOINTS = [
+  { x: 200, y: 175 },
+  { x: 580, y: 175 },
+  { x: 580, y: 390 },
+  { x: 200, y: 390 },
+];
+
 const gameState = {
   lastTime: 0,
   elapsed: 0,
@@ -82,6 +89,15 @@ const gameState = {
   statusMessage: "",
   statusTimer: 0,
   keys: new Set(),
+  creature: {
+    x: CREATURE_PATROL_WAYPOINTS[0].x,
+    y: CREATURE_PATROL_WAYPOINTS[0].y,
+    radius: 16,
+    speed: 78,
+    angle: 0,
+    walkCycle: 0,
+    patrolIndex: 1,
+  },
   player: {
     x: PLAYER_CONFIG.startX,
     y: PLAYER_CONFIG.startY,
@@ -128,6 +144,14 @@ function initCollectibleKeys() {
   gameState.escaped = false;
   gameState.statusMessage = "";
   gameState.statusTimer = 0;
+}
+
+function initCreature() {
+  gameState.creature.x = CREATURE_PATROL_WAYPOINTS[0].x;
+  gameState.creature.y = CREATURE_PATROL_WAYPOINTS[0].y;
+  gameState.creature.angle = 0;
+  gameState.creature.walkCycle = 0;
+  gameState.creature.patrolIndex = 1;
 }
 
 function resizeCanvas() {
@@ -576,6 +600,8 @@ function renderLighting() {
     }
   }
 
+  updateCreature(dt);
+
   for (const m of gameState.dustMotes) {
     const dist = Math.hypot(m.x - LIGHT_SOURCE.x, m.y - LIGHT_SOURCE.y);
     if (dist < 260) {
@@ -700,6 +726,25 @@ function renderPlayer() {
   ctx.restore();
 }
 
+function updateCreature(dt) {
+  const c = gameState.creature;
+  const target = CREATURE_PATROL_WAYPOINTS[c.patrolIndex];
+  const dx = target.x - c.x;
+  const dy = target.y - c.y;
+  const dist = Math.hypot(dx, dy);
+
+  if (dist < 6) {
+    c.patrolIndex = (c.patrolIndex + 1) % CREATURE_PATROL_WAYPOINTS.length;
+  } else {
+    const nx = dx / dist;
+    const ny = dy / dist;
+    c.x += nx * c.speed * dt;
+    c.y += ny * c.speed * dt;
+    c.angle = Math.atan2(ny, nx);
+    c.walkCycle += dt * 7;
+  }
+}
+
 function update(dt) {
   gameState.elapsed += dt;
   if (gameState.statusTimer > 0) {
@@ -766,6 +811,8 @@ function update(dt) {
       gameState.statusTimer = 1.5;
     }
   }
+
+  updateCreature(dt);
 
   for (const m of gameState.dustMotes) {
     m.x += m.vx * dt;
@@ -892,11 +939,74 @@ function renderHud() {
   ctx.restore();
 }
 
+function renderCreature() {
+  const c = gameState.creature;
+  const sway = Math.sin(c.walkCycle) * 2.2;
+  const twitch = Math.sin(gameState.elapsed * 14) * 0.06;
+
+  ctx.save();
+  ctx.translate(c.x, c.y);
+
+  // Ground shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+  ctx.beginPath();
+  ctx.ellipse(0, 6, 17, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.rotate(c.angle + twitch);
+
+  // Eerie dark-red aura
+  const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, 26);
+  aura.addColorStop(0, "rgba(140, 20, 25, 0.35)");
+  aura.addColorStop(1, "rgba(140, 20, 25, 0)");
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(0, 0, 26, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Animated reaching limbs
+  ctx.strokeStyle = "#1c1417";
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  for (const side of [-1, 1]) {
+    const reach = Math.sin(c.walkCycle + (side === 1 ? Math.PI : 0)) * 5;
+    ctx.beginPath();
+    ctx.moveTo(2, side * 9);
+    ctx.lineTo(13 + reach, side * (13 + sway * 0.3));
+    ctx.stroke();
+  }
+
+  // Hunched body
+  ctx.fillStyle = "#181316";
+  ctx.beginPath();
+  ctx.ellipse(-2, 0, 14, 12 + Math.sin(c.walkCycle * 2) * 0.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#3b1c22";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Head
+  ctx.fillStyle = "#241b1e";
+  ctx.beginPath();
+  ctx.arc(7, sway * 0.25, 8.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Glowing eyes
+  ctx.fillStyle = "#ff3b30";
+  ctx.beginPath();
+  ctx.arc(11, -3 + sway * 0.25, 2.1, 0, Math.PI * 2);
+  ctx.arc(11, 3 + sway * 0.25, 2.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
 function render() {
   ctx.drawImage(staticCanvas, 0, 0);
   renderRoomLayout();
   renderExitDoor();
   renderCollectibleKeys();
+  renderCreature();
   renderPlayer();
   renderLighting();
   renderHud();
@@ -920,6 +1030,7 @@ function init() {
   buildStaticEnvironment();
   initDustMotes();
   initCollectibleKeys();
+  initCreature();
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
   window.addEventListener("keydown", (e) => {
