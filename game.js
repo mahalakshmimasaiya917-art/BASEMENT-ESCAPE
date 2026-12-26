@@ -1115,7 +1115,9 @@ function renderHud() {
   ctx.save();
   ctx.font = "600 14px system-ui, -apple-system, sans-serif";
   const timeSec = Math.ceil(gameState.timeRemaining);
-  const hudText = `Level: ${gameState.level}  |  Keys: ${gameState.collectedKeysCount} / ${KEY_SPAWN_POINTS.length}  |  Score: ${gameState.score}  |  Time: ${timeSec}s`;
+  const totalKeys = KEY_SPAWN_POINTS.length;
+  const remainingKeys = totalKeys - gameState.collectedKeysCount;
+  const hudText = `Level: ${gameState.level}  |  Keys: ${gameState.collectedKeysCount}/${totalKeys} (${remainingKeys} left)  |  Score: ${gameState.score}  |  Time: ${timeSec}s`;
   const hudW = ctx.measureText(hudText).width + 24;
   ctx.fillStyle = "rgba(18, 20, 24, 0.72)";
   ctx.fillRect(16, 12, hudW, 28);
