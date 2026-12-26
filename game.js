@@ -108,8 +108,9 @@ const gameState = {
   score: 0,
   timeRemaining: 60,
   exitUnlocked: false,
-  status: "playing", // "playing" | "won" | "lost"
+  status: "start", // "start" | "playing" | "won" | "lost"
   dangerLevel: 0,
+  uiButtons: [],
   statusMessage: "",
   statusTimer: 0,
   keys: new Set(),
@@ -1144,22 +1145,66 @@ function renderHud() {
   ctx.fillText(guideText, LOGICAL_WIDTH / 2, guideY + 12);
   ctx.textAlign = "left";
 
+  if (gameState.status === "start") {
+    ctx.fillStyle = "rgba(8, 10, 14, 0.82)";
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    const panelW = 420;
+    const panelH = 210;
+    const px = (LOGICAL_WIDTH - panelW) / 2;
+    const py = (LOGICAL_HEIGHT - panelH) / 2;
+
+    ctx.fillStyle = "rgba(18, 21, 28, 0.95)";
+    ctx.fillRect(px, py, panelW, panelH);
+    ctx.strokeStyle = "#e6b84c";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(px, py, panelW, panelH);
+
+    ctx.fillStyle = "#f4cf6a";
+    ctx.font = "700 28px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("BASEMENT ESCAPE", LOGICAL_WIDTH / 2, py + 46);
+
+    ctx.fillStyle = "#cfd6e0";
+    ctx.font = "400 14px system-ui, -apple-system, sans-serif";
+    ctx.fillText("Collect all 4 keys, avoid the creature, and reach the exit.", LOGICAL_WIDTH / 2, py + 86);
+    ctx.fillText("Move with WASD or Arrow Keys before time runs out.", LOGICAL_WIDTH / 2, py + 110);
+
+    const btnW = 170;
+    const btnH = 40;
+    const btnX = (LOGICAL_WIDTH - btnW) / 2;
+    const btnY = py + 142;
+    ctx.fillStyle = "#e6b84c";
+    ctx.fillRect(btnX, btnY, btnW, btnH);
+    ctx.fillStyle = "#12151c";
+    ctx.font = "700 15px system-ui, -apple-system, sans-serif";
+    ctx.fillText("Start Game", LOGICAL_WIDTH / 2, btnY + btnH / 2);
+
+    gameState.uiButtons = [
+      { x: btnX, y: btnY, width: btnW, height: btnH, action: () => resetGame() },
+    ];
+    ctx.restore();
+    return;
+  }
+
+  gameState.uiButtons = [];
+
   if (gameState.dangerLevel > 0 && gameState.status === "playing") {
     ctx.fillStyle = `rgba(160, 18, 24, ${0.22 * gameState.dangerLevel})`;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
   }
 
-  const isEnded = gameState.status !== "playing";
+  const isEnded = gameState.status === "won" || gameState.status === "lost";
   if (isEnded || gameState.statusTimer > 0) {
     const msg = gameState.statusMessage;
-    ctx.font = "700 18px system-ui, -apple-system, sans-serif";
+    ctx.font = "700 22px system-ui, -apple-system, sans-serif";
     const textWidth = ctx.measureText(msg).width;
-    const boxW = Math.max(textWidth + 36, isEnded ? 240 : 0);
-    const boxH = isEnded ? 64 : 40;
+    const boxW = isEnded ? Math.max(textWidth + 60, 340) : textWidth + 36;
+    const boxH = isEnded ? 148 : 40;
     const bx = (LOGICAL_WIDTH - boxW) / 2;
-    const by = isEnded ? LOGICAL_HEIGHT / 2 - 32 : 62;
+    const by = isEnded ? LOGICAL_HEIGHT / 2 - boxH / 2 : 62;
 
-    ctx.fillStyle = "rgba(12, 14, 18, 0.85)";
+    ctx.fillStyle = "rgba(12, 14, 18, 0.92)";
     ctx.fillRect(bx, by, boxW, boxH);
     ctx.strokeStyle =
       gameState.status === "lost"
@@ -1172,16 +1217,59 @@ function renderHud() {
 
     ctx.fillStyle = "#f5f7fa";
     ctx.textAlign = "center";
-    ctx.fillText(msg, LOGICAL_WIDTH / 2, by + (isEnded ? 24 : boxH / 2));
+    ctx.fillText(msg, LOGICAL_WIDTH / 2, by + (isEnded ? 34 : boxH / 2));
 
     if (isEnded) {
-      ctx.font = "500 13px system-ui, -apple-system, sans-serif";
+      ctx.font = "500 14px system-ui, -apple-system, sans-serif";
       ctx.fillStyle = "#b8c0cc";
-      const subText =
-        gameState.status === "won" && gameState.level === 1
-          ? "Press R or Enter for Level 2"
-          : "Press R or Enter to restart";
-      ctx.fillText(subText, LOGICAL_WIDTH / 2, by + 46);
+      ctx.fillText(
+        `Level ${gameState.level}  |  Total Score: ${gameState.score}`,
+        LOGICAL_WIDTH / 2,
+        by + 64
+      );
+
+      const buttons = [];
+      if (gameState.status === "won" && gameState.level === 1) {
+        buttons.push({ label: "Next: Level 2", action: () => startLevel(2), primary: true });
+        buttons.push({ label: "Restart Level 1", action: () => startLevel(1), primary: false });
+      } else {
+        buttons.push({
+          label: `Restart Level ${gameState.level}`,
+          action: () => startLevel(gameState.level),
+          primary: true,
+        });
+        if (gameState.level > 1) {
+          buttons.push({ label: "Restart Level 1", action: () => resetGame(), primary: false });
+        }
+      }
+
+      const btnW = 136;
+      const btnH = 34;
+      const gap = 14;
+      const totalBtnW = buttons.length * btnW + (buttons.length - 1) * gap;
+      let startX = (LOGICAL_WIDTH - totalBtnW) / 2;
+      const btnY = by + 92;
+
+      for (const b of buttons) {
+        ctx.fillStyle = b.primary ? "#e6b84c" : "#2a303b";
+        ctx.fillRect(startX, btnY, btnW, btnH);
+        ctx.strokeStyle = b.primary ? "#f4cf6a" : "#4b5563";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(startX, btnY, btnW, btnH);
+
+        ctx.fillStyle = b.primary ? "#12151c" : "#f5f7fa";
+        ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+        ctx.fillText(b.label, startX + btnW / 2, btnY + btnH / 2);
+
+        gameState.uiButtons.push({
+          x: startX,
+          y: btnY,
+          width: btnW,
+          height: btnH,
+          action: b.action,
+        });
+        startX += btnW + gap;
+      }
     }
   }
   ctx.restore();
@@ -1313,15 +1401,30 @@ function init() {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
       e.preventDefault();
     }
+    if (gameState.status === "start" && (e.code === "Enter" || e.code === "Space")) {
+      resetGame();
+      return;
+    }
     if (gameState.status !== "playing" && (e.code === "KeyR" || e.code === "Enter")) {
-      if (gameState.status === "won" && gameState.level === 1) {
+      if (e.code === "Enter" && gameState.status === "won" && gameState.level === 1) {
         startLevel(2);
       } else {
-        resetGame();
+        startLevel(gameState.level);
       }
       return;
     }
     gameState.keys.add(e.code);
+  });
+  canvas.addEventListener("click", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const cx = ((e.clientX - rect.left) / rect.width) * LOGICAL_WIDTH;
+    const cy = ((e.clientY - rect.top) / rect.height) * LOGICAL_HEIGHT;
+    for (const btn of gameState.uiButtons) {
+      if (cx >= btn.x && cx <= btn.x + btn.width && cy >= btn.y && cy <= btn.y + btn.height) {
+        btn.action();
+        break;
+      }
+    }
   });
   window.addEventListener("keyup", (e) => {
     gameState.keys.delete(e.code);
