@@ -99,6 +99,7 @@ const gameState = {
   movingBlockers: [],
   level: 1,
   score: 0,
+  timeRemaining: 60,
   exitUnlocked: false,
   status: "playing", // "playing" | "won" | "lost"
   dangerLevel: 0,
@@ -179,6 +180,11 @@ function startLevel(levelNum) {
   initCreature();
   initMovingBlockers();
   gameState.creature.speed = levelNum === 1 ? 95 : 130;
+  gameState.timeRemaining = levelNum === 1 ? 60 : 45;
+  const blockerMultiplier = levelNum === 1 ? 1 : 1.35;
+  for (let i = 0; i < gameState.movingBlockers.length; i++) {
+    gameState.movingBlockers[i].speed = MOVING_BLOCKER_CONFIGS[i].speed * blockerMultiplier;
+  }
 }
 
 function resetGame() {
@@ -890,6 +896,14 @@ function update(dt) {
     return;
   }
 
+  gameState.timeRemaining = Math.max(0, gameState.timeRemaining - dt);
+  if (gameState.timeRemaining <= 0) {
+    gameState.status = "lost";
+    gameState.statusMessage = "Time's up!";
+    gameState.statusTimer = 0;
+    return;
+  }
+
   const p = gameState.player;
   let moveX = 0;
   let moveY = 0;
@@ -1090,15 +1104,16 @@ function renderExitDoor() {
 function renderHud() {
   ctx.save();
   ctx.font = "600 14px system-ui, -apple-system, sans-serif";
-  const hudText = `Level: ${gameState.level}  |  Keys: ${gameState.collectedKeysCount} / ${KEY_SPAWN_POINTS.length}  |  Score: ${gameState.score}`;
+  const timeSec = Math.ceil(gameState.timeRemaining);
+  const hudText = `Level: ${gameState.level}  |  Keys: ${gameState.collectedKeysCount} / ${KEY_SPAWN_POINTS.length}  |  Score: ${gameState.score}  |  Time: ${timeSec}s`;
   const hudW = ctx.measureText(hudText).width + 24;
   ctx.fillStyle = "rgba(18, 20, 24, 0.72)";
   ctx.fillRect(16, 12, hudW, 28);
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.strokeStyle = timeSec <= 10 ? "#d9534f" : "rgba(255, 255, 255, 0.14)";
   ctx.lineWidth = 1;
   ctx.strokeRect(16, 12, hudW, 28);
 
-  ctx.fillStyle = "#f4cf6a";
+  ctx.fillStyle = timeSec <= 10 ? "#ff6b6b" : "#f4cf6a";
   ctx.textBaseline = "middle";
   ctx.fillText(hudText, 28, 26);
 
