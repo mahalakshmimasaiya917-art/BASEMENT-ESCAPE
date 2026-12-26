@@ -77,6 +77,10 @@ const gameState = {
   dustMotes: [],
   collectibleKeys: [],
   collectedKeysCount: 0,
+  exitUnlocked: false,
+  escaped: false,
+  statusMessage: "",
+  statusTimer: 0,
   keys: new Set(),
   player: {
     x: PLAYER_CONFIG.startX,
@@ -120,6 +124,10 @@ function initCollectibleKeys() {
     phase: index * 1.3,
   }));
   gameState.collectedKeysCount = 0;
+  gameState.exitUnlocked = false;
+  gameState.escaped = false;
+  gameState.statusMessage = "";
+  gameState.statusTimer = 0;
 }
 
 function resizeCanvas() {
@@ -546,6 +554,25 @@ function renderLighting() {
     if (dist < p.radius + keyItem.radius) {
       gameState.collectibleKeys.splice(i, 1);
       gameState.collectedKeysCount += 1;
+      if (gameState.collectedKeysCount >= KEY_SPAWN_POINTS.length) {
+        gameState.exitUnlocked = true;
+        gameState.statusMessage = "All keys collected! Exit door unlocked.";
+        gameState.statusTimer = 3.0;
+      }
+    }
+  }
+
+  const { exitDoor } = ROOM_LAYOUT;
+  const nearExitX = p.x >= exitDoor.x - 10 && p.x <= exitDoor.x + exitDoor.width + 10;
+  const nearExitY = p.y <= BASEMENT_BOUNDS.y + p.radius + 14;
+  if (nearExitX && nearExitY) {
+    if (gameState.exitUnlocked) {
+      gameState.escaped = true;
+      gameState.statusMessage = "You escaped the basement!";
+      gameState.statusTimer = 0;
+    } else {
+      gameState.statusMessage = `Door locked (${gameState.collectedKeysCount}/${KEY_SPAWN_POINTS.length} keys)`;
+      gameState.statusTimer = 1.5;
     }
   }
 
@@ -675,6 +702,13 @@ function renderPlayer() {
 
 function update(dt) {
   gameState.elapsed += dt;
+  if (gameState.statusTimer > 0) {
+    gameState.statusTimer = Math.max(0, gameState.statusTimer - dt);
+  }
+
+  if (gameState.escaped) {
+    return;
+  }
 
   const p = gameState.player;
   let moveX = 0;
@@ -711,6 +745,25 @@ function update(dt) {
     if (dist < p.radius + keyItem.radius) {
       gameState.collectibleKeys.splice(i, 1);
       gameState.collectedKeysCount += 1;
+      if (gameState.collectedKeysCount >= KEY_SPAWN_POINTS.length) {
+        gameState.exitUnlocked = true;
+        gameState.statusMessage = "All keys collected! Exit door unlocked.";
+        gameState.statusTimer = 3.0;
+      }
+    }
+  }
+
+  const { exitDoor } = ROOM_LAYOUT;
+  const nearExitX = p.x >= exitDoor.x - 10 && p.x <= exitDoor.x + exitDoor.width + 10;
+  const nearExitY = p.y <= BASEMENT_BOUNDS.y + p.radius + 14;
+  if (nearExitX && nearExitY) {
+    if (gameState.exitUnlocked) {
+      gameState.escaped = true;
+      gameState.statusMessage = "You escaped the basement!";
+      gameState.statusTimer = 0;
+    } else {
+      gameState.statusMessage = `Door locked (${gameState.collectedKeysCount}/${KEY_SPAWN_POINTS.length} keys)`;
+      gameState.statusTimer = 1.5;
     }
   }
 
@@ -776,12 +829,77 @@ function renderCollectibleKeys() {
   }
 }
 
+function renderExitDoor() {
+  const { exitDoor } = ROOM_LAYOUT;
+  const cx = exitDoor.x + exitDoor.width / 2;
+  const cy = exitDoor.y + exitDoor.height / 2;
+
+  ctx.save();
+  if (gameState.exitUnlocked) {
+    const glow = ctx.createRadialGradient(cx, cy + 16, 4, cx, cy + 16, 68);
+    glow.addColorStop(0, "rgba(92, 224, 138, 0.38)");
+    glow.addColorStop(1, "rgba(92, 224, 138, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy + 16, 68, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#48d178";
+    ctx.beginPath();
+    ctx.arc(exitDoor.x + 14, cy, 4, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = "#d9534f";
+    ctx.beginPath();
+    ctx.arc(exitDoor.x + 14, cy, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function renderHud() {
+  ctx.save();
+  ctx.font = "600 14px system-ui, -apple-system, sans-serif";
+  ctx.fillStyle = "rgba(18, 20, 24, 0.72)";
+  ctx.fillRect(16, 12, 124, 28);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(16, 12, 124, 28);
+
+  ctx.fillStyle = "#f4cf6a";
+  ctx.textBaseline = "middle";
+  ctx.fillText(`Keys: ${gameState.collectedKeysCount} / ${KEY_SPAWN_POINTS.length}`, 28, 26);
+
+  if (gameState.escaped || gameState.statusTimer > 0) {
+    const msg = gameState.statusMessage;
+    ctx.font = "700 18px system-ui, -apple-system, sans-serif";
+    const textWidth = ctx.measureText(msg).width;
+    const boxW = textWidth + 36;
+    const boxH = 40;
+    const bx = (LOGICAL_WIDTH - boxW) / 2;
+    const by = gameState.escaped ? LOGICAL_HEIGHT / 2 - 20 : 62;
+
+    ctx.fillStyle = "rgba(12, 14, 18, 0.85)";
+    ctx.fillRect(bx, by, boxW, boxH);
+    ctx.strokeStyle = gameState.exitUnlocked ? "#48d178" : "#e6b84c";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(bx, by, boxW, boxH);
+
+    ctx.fillStyle = "#f5f7fa";
+    ctx.textAlign = "center";
+    ctx.fillText(msg, LOGICAL_WIDTH / 2, by + boxH / 2);
+  }
+  ctx.restore();
+}
+
 function render() {
   ctx.drawImage(staticCanvas, 0, 0);
   renderRoomLayout();
+  renderExitDoor();
   renderCollectibleKeys();
   renderPlayer();
   renderLighting();
+  renderHud();
 }
 
 function gameLoop(timestamp) {
