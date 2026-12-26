@@ -61,11 +61,22 @@ staticCanvas.width = LOGICAL_WIDTH;
 staticCanvas.height = LOGICAL_HEIGHT;
 const sctx = staticCanvas.getContext("2d");
 
+const KEY_RADIUS = 10;
+
+const KEY_SPAWN_POINTS = [
+  { id: 1, x: 225, y: 115 },
+  { id: 2, x: 210, y: 430 },
+  { id: 3, x: 790, y: 175 },
+  { id: 4, x: 710, y: 430 },
+];
+
 const gameState = {
   lastTime: 0,
   elapsed: 0,
   scale: 1,
   dustMotes: [],
+  collectibleKeys: [],
+  collectedKeysCount: 0,
   keys: new Set(),
   player: {
     x: PLAYER_CONFIG.startX,
@@ -98,6 +109,17 @@ function initDustMotes() {
     vy: -2 - rng() * 5,
     alpha: 0.12 + rng() * 0.25,
   }));
+}
+
+function initCollectibleKeys() {
+  gameState.collectibleKeys = KEY_SPAWN_POINTS.map((pt, index) => ({
+    id: pt.id,
+    x: pt.x,
+    y: pt.y,
+    radius: KEY_RADIUS,
+    phase: index * 1.3,
+  }));
+  gameState.collectedKeysCount = 0;
 }
 
 function resizeCanvas() {
@@ -518,6 +540,15 @@ function renderLighting() {
   ctx.fill();
 
   // Drifting dust motes in the light cone
+  for (let i = gameState.collectibleKeys.length - 1; i >= 0; i--) {
+    const keyItem = gameState.collectibleKeys[i];
+    const dist = Math.hypot(p.x - keyItem.x, p.y - keyItem.y);
+    if (dist < p.radius + keyItem.radius) {
+      gameState.collectibleKeys.splice(i, 1);
+      gameState.collectedKeysCount += 1;
+    }
+  }
+
   for (const m of gameState.dustMotes) {
     const dist = Math.hypot(m.x - LIGHT_SOURCE.x, m.y - LIGHT_SOURCE.y);
     if (dist < 260) {
@@ -674,6 +705,15 @@ function update(dt) {
     p.idleCycle += dt;
   }
 
+  for (let i = gameState.collectibleKeys.length - 1; i >= 0; i--) {
+    const keyItem = gameState.collectibleKeys[i];
+    const dist = Math.hypot(p.x - keyItem.x, p.y - keyItem.y);
+    if (dist < p.radius + keyItem.radius) {
+      gameState.collectibleKeys.splice(i, 1);
+      gameState.collectedKeysCount += 1;
+    }
+  }
+
   for (const m of gameState.dustMotes) {
     m.x += m.vx * dt;
     m.y += m.vy * dt;
@@ -688,9 +728,58 @@ function update(dt) {
   }
 }
 
+function renderCollectibleKeys() {
+  for (const keyItem of gameState.collectibleKeys) {
+    const bob = Math.sin(gameState.elapsed * 3.2 + keyItem.phase) * 2.2;
+    const kx = keyItem.x;
+    const ky = keyItem.y + bob;
+
+    ctx.save();
+    ctx.translate(kx, ky);
+    ctx.rotate(-0.35);
+
+    // Subtle floor shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.beginPath();
+    ctx.ellipse(0, 7 - bob, 9, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft golden glow
+    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 16);
+    glow.addColorStop(0, "rgba(255, 215, 95, 0.38)");
+    glow.addColorStop(1, "rgba(255, 215, 95, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 16, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Key bow (ring)
+    ctx.strokeStyle = "#e6b84c";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(-5, 0, 4.2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Key shaft & teeth
+    ctx.strokeStyle = "#f4cf6a";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-0.5, 0);
+    ctx.lineTo(9.5, 0);
+    ctx.moveTo(6, 0);
+    ctx.lineTo(6, 3.5);
+    ctx.moveTo(9, 0);
+    ctx.lineTo(9, 4.2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
 function render() {
   ctx.drawImage(staticCanvas, 0, 0);
   renderRoomLayout();
+  renderCollectibleKeys();
   renderPlayer();
   renderLighting();
 }
@@ -712,6 +801,7 @@ function gameLoop(timestamp) {
 function init() {
   buildStaticEnvironment();
   initDustMotes();
+  initCollectibleKeys();
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
   window.addEventListener("keydown", (e) => {
